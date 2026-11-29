@@ -8,7 +8,12 @@
 #
 # The CUDA image ships SM80 (A100) kernels only as PTX, so the first start JIT-compiles them. CUDA_CACHE_PATH keeps the
 # result in the cache volume, so later starts skip it.
-# Without -np, llama-server runs 4 slots that share one KV pool (kv_unified), so a single request can use the whole context.
+#
+# Each slot (QWEN_GGUF_PARALLEL, one request each) owns its own QWEN_GGUF_CONTEXT_LENGTH tokens of KV cache. With a KV pool
+# shared by all slots (kv_unified, the default when -np is not given), concurrent requests that outgrow the pool all fail
+# with "Context size has been exceeded", and an idle slot's cache is cleared from the GPU whenever another request starts.
+# --kv-unified-per-slot without -c sizes the pool to slots x tokens, and --no-kv-unified splits it evenly between slots.
+# Requests beyond the number of slots wait for a free one.
 
 services:
   fetch-qwen-gguf:
@@ -40,6 +45,8 @@ services:
       --mmproj /models/Qwen3.8-27B-GGUF/${QWEN_GGUF_QUANT:-UD-Q8_K_XL}/mmproj-BF16.gguf
       --alias unsloth/Qwen3.8-27B-GGUF:${QWEN_GGUF_QUANT:-UD-Q8_K_XL}
       --host 0.0.0.0 --port 8000
-      --ctx-size ${QWEN_GGUF_CONTEXT_LENGTH:-262144}
+      --parallel ${QWEN_GGUF_PARALLEL:-2}
+      --no-kv-unified
+      --kv-unified-per-slot ${QWEN_GGUF_CONTEXT_LENGTH:-262144}
       --n-gpu-layers all
       --jinja
