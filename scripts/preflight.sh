@@ -93,7 +93,8 @@ if ! command -v nvidia-smi >/dev/null; then
   exit 1
 fi
 # The SGLang and vLLM images are built on CUDA 13.0 and, below R580, run through the CUDA forward-compatibility libraries
-# they carry (A100 supports them); this works with SGLang on R570. pplx and d3 use the CUDA 12.6 build of torch (R560 on).
+# they carry (A100 supports them); this works with SGLang on R570. pplx and d3 use the CUDA 12.6 build of torch (R560 on),
+# and the llama.cpp image (qwen-gguf) is built on CUDA 12.8 (R570 on).
 driver=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1)
 if ((${driver%%.*} >= 580)); then
   ok "NVIDIA driver $driver"

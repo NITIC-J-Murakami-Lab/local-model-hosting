@@ -50,6 +50,7 @@ services:
 # Extended files do not bring their top-level volumes along, so they are declared here.
 volumes:
   qwen-cache:
+  qwen-gguf-cache:
   jev-cache:
   valen-cache:
   pplx-cache:

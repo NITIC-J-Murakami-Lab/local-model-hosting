@@ -14,12 +14,23 @@ post() {
   echo
 }
 
-# Each test_<model> takes the slot's base URL
+# Each test_<model> takes the slot's base URL (a "-" in the model name becomes "_")
 test_qwen() {
   post "$1/v1/chat/completions" '{
     "model": "Qwen/Qwen3.8-27B",
     "messages": [{"role": "user", "content": "What is the capital of Japan? Answer in one word."}],
     "max_tokens": 64,
+    "chat_template_kwargs": {"enable_thinking": false}}'
+}
+
+# Also checks that llama.cpp parses the tool call: the reply should carry message.tool_calls, not XML in the content
+test_qwen_gguf() {
+  post "$1/v1/chat/completions" '{
+    "messages": [{"role": "user", "content": "What is the weather in Tokyo right now?"}],
+    "tools": [{"type": "function", "function": {
+      "name": "get_weather", "description": "Get the current weather in a city",
+      "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}],
+    "max_tokens": 256,
     "chat_template_kwargs": {"enable_thinking": false}}'
 }
 
@@ -98,5 +109,5 @@ for slot in "$@"; do
   # The port Docker published for the slot, e.g. 0.0.0.0:8002
   addr=$(docker compose port "$slot" 8000)
   echo "== $slot ($model)"
-  "test_$model" "http://$host:${addr##*:}"
+  "test_${model//-/_}" "http://$host:${addr##*:}"
 done

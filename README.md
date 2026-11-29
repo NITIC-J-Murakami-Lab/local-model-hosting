@@ -6,6 +6,7 @@ Each of the 4 GPUs is a slot that runs one model. You assign a model to each GPU
 | name | Model | Engine | Main endpoints |
 | --- | --- | --- | --- |
 | `qwen` | [Qwen/Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B) | SGLang v0.5.23 | `/v1/chat/completions` |
+| `qwen-gguf` | [unsloth/Qwen3.8-27B-GGUF](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF) (quantization set in `.env`) | llama.cpp v1.1.0 | `/v1/chat/completions` |
 | `jev` | [autotrust/JEV-27B-VL](https://huggingface.co/autotrust/AutoTrust-Decider-Pro-Vision-27B) | vLLM v0.33.0 | `/v1/decide`, `/v1/chat/completions` |
 | `valen` | [Valen-Team/Valen-Decision-1.5-27B](https://huggingface.co/Valen-Team/Valen-Decision-1.5-27B) | SGLang v0.5.23 + Valen plugin | `/v1/decisions`, `/v1/systemone` |
 | `pplx` | [perplexity-ai/pplx-decider-v1.3](https://huggingface.co/perplexity-ai/pplx-decider-v1.3) | bundled pplx_decider library + `serve.py` | `/v1/decide` |
@@ -30,6 +31,7 @@ By default, GPU 0 runs `qwen` (port 8000), GPU 1 runs `jev` (8001), GPU 2 runs `
 │   ├── preflight.sh          # checks before starting (read only)
 │   └── smoke-test.sh         # connectivity check after starting
 ├── qwen3.8/docker/compose.yaml
+├── qwen3.8-gguf/docker/compose.yaml
 ├── autotrust-jev-vl/docker/compose.yaml
 ├── valen-decision-1.5/
 │   ├── Valen/                # submodule: github.com/Valen-Team/Valen (pinned to f6df4fd)
@@ -51,11 +53,11 @@ Model-specific details (the revision to fetch, engine and launch flags) live in 
 ## Requirements
 
 - One 80GB A100 per model you start. BF16 weights take 52-63GB per model, so they do not fit on a 40GB card.
-- NVIDIA driver R570 or later. The SGLang v0.5.23 and vLLM v0.33.0 images are built on CUDA 13.0, which needs R580; on older drivers they run through the CUDA forward-compatibility libraries in the image, which data center GPUs such as A100 support (confirmed with SGLang on R570). The `pplx` and `d3` images use the CUDA 12.6 build of torch 2.14.0, which runs from R560 on.
+- NVIDIA driver R570 or later. The SGLang v0.5.23 and vLLM v0.33.0 images are built on CUDA 13.0, which needs R580; on older drivers they run through the CUDA forward-compatibility libraries in the image, which data center GPUs such as A100 support (confirmed with SGLang on R570). The `pplx` and `d3` images use the CUDA 12.6 build of torch 2.14.0, which runs from R560 on. The llama.cpp image (`qwen-gguf`) is built on CUDA 12.8, which runs from R570 on.
 - Docker, Docker Compose v2 or later, and the NVIDIA Container Toolkit.
 - python3, which `scripts/preflight.sh` uses to read the Compose configuration.
-- Space for the weights: 52-63GB per model you assign (once, however many GPUs run it), about 390GB for all 7. On a DGX, the data RAID at `/raid` is recommended.
-- Access to Hugging Face, Docker Hub and PyPI on the first run.
+- Space for the weights: 52-63GB per model you assign (once, however many GPUs run it; `qwen-gguf` takes 18-32GB per quantization), about 420GB for all 8. On a DGX, the data RAID at `/raid` is recommended.
+- Access to Hugging Face, Docker Hub, PyPI and GitHub Container Registry (`ghcr.io`, for the llama.cpp image) on the first run.
 
 ## Getting started
 
@@ -115,6 +117,8 @@ docker compose down        # stop every slot
 ```text
 $MODELS_DIR/
 ├── Qwen3.8-27B/             # 55.6GB
+├── Qwen3.8-27B-GGUF/
+│   └── <quant>/             # one directory per QWEN_GGUF_QUANT: 32.4GB for UD-Q8_K_XL (the .gguf + mmproj-BF16.gguf)
 ├── JEV-27B-VL/              # 56.0GB (the Qwen3.8-27B weights + a LoRA; not shared, so that each model stays independent)
 ├── Valen-Decision-1.5-27B/  # 52.2GB
 ├── pplx-decider-v1.3/       # 54.1GB (includes the decision library in source/)
@@ -133,6 +137,7 @@ $MODELS_DIR/
 Engines are tried in the order SGLang → vLLM → llama.cpp, and each model uses the first one that supports it. Models that none of them support run on their authors' official code.
 
 - **qwen → SGLang**: there is an official cookbook, but its verified GPUs do not include A100 (only H200, RTX PRO 6000, RTX 5090 and DGX Spark). The FP8 KV cache that every cookbook recipe sets is not used, because it has not been confirmed to work on A100.
+- **qwen-gguf → llama.cpp**: Unsloth publishes its quantizations of Qwen3.8-27B only as GGUF, and GGUF support in SGLang and vLLM is experimental. llama.cpp v1.1.0 implements the architecture (`qwen35`) and picks its Qwen3-Coder tool call parser from the chat template embedded in the GGUF (the same format as `--tool-call-parser qwen3_coder` for `qwen`). Its Jinja engine skips the transformers-only `{% generation %}` blocks in that template.
 - **jev → vLLM**: `serve_decide.py`, which provides the decision API (`/v1/decide`), ships with the model and depends on vLLM internals. The model card does not mention SGLang either.
 - **valen → SGLang**: uses the official plugin. The plugin's official Dockerfile hardcodes `--attention-backend fa3`. FA3 has kernels for SM80 (A100), and SGLang v0.5.23 does not reject SM80, but it has not been confirmed to run on A100. If it does not work, switch to the vLLM version of the plugin in the same submodule (`Valen/serving/vllm`).
 - **pplx → bundled library**: its `decision_config.json` is format_version 2. SGLang (`/v1/systemone`) and vLLM (Decision 3.0 support) read only format_version 1 and fail at startup, and their unreleased main branches do the same. So `serve.py` exposes the bundled `pplx_decider` over HTTP. Decisions run on the reference path (`fast=False`) that the model card used for its evaluation.
@@ -149,7 +154,9 @@ Engines are tried in the order SGLang → vLLM → llama.cpp, and each model use
 - **`serve_decide.py` has not been confirmed to work.** The JEV authors validated it on a September 2026 development build of vLLM. The modules and attributes it needs were confirmed to exist in v0.33.0 by reading the source.
 - **`pplx` and `d3` handle one request at a time.** Both run decisions serially behind a lock. They accept images only as base64 data URLs, so that clients cannot make the server read files.
 - **`glimmer` does not accept images.** A bug in the image embedding order was fixed after the v0.5.23 release (sgl-project/sglang#50855). To keep images off on this version, it starts in text-only mode.
-- **Context length:** whatever the weights leave free on one 80GB GPU becomes the KV cache. `qwen`, `jev` and `glimmer` use 131072 tokens. `gemma` uses 65536, because its weights take 62.6GB and leave roughly 10GB for KV. Tune it from `max_total_num_tokens` in the startup log.
+- **Context length:** whatever the weights leave free on one 80GB GPU becomes the KV cache. `qwen`, `jev` and `glimmer` use 131072 tokens. `gemma` uses 65536, because its weights take 62.6GB and leave roughly 10GB for KV. Tune it from `max_total_num_tokens` in the startup log. `qwen-gguf` uses the native limit of 262144, which its quantized weights leave room for; its 4 slots share that KV pool, so concurrent requests divide it.
+- **`qwen-gguf` compiles its CUDA kernels on the first start.** The llama.cpp CUDA image ships A100 (SM80) kernels only as PTX, so the first start spends extra time JIT-compiling them. The result is kept in the `qwen-gguf-cache` volume.
+- **`qwen-gguf` is quantized.** Answers can differ from `qwen` (BF16). `UD-Q8_K_XL`, the default, is the closest to BF16 among the quantizations; the 4-bit ones trade more quality for size.
 - **Model code runs.** `serve_decide.py` for `jev`, `pplx_decider` for `pplx` and `d3_server.py` for `d3` ship with the models, and `valen` runs its plugin. All of them are pinned to commits.
 
 ## Adding a model

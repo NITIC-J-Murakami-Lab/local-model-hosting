@@ -1,0 +1,45 @@
+# unsloth/Qwen3.8-27B-GGUF (Qwen3.8-27B quantized to GGUF, general chat, image input). Engine: llama.cpp v1.1.0
+# An alternative to `qwen` (SGLang, BF16) for long contexts. The quantized weights leave room for the model's native
+# context of 262144 tokens on one 80GB GPU: the KV cache takes 64KiB per token (16 full-attention layers x 4 KV heads
+# x 256 dims x K and V x F16), 16GiB for 262144 tokens. Going past 262144 would need YaRN and is not set up.
+#
+# QWEN_GGUF_QUANT in .env picks the file Qwen3.8-27B-<quant>.gguf from the repository root (e.g. UD-Q8_K_XL, Q8_0,
+# UD-Q6_K_XL, UD-Q4_K_XL). Each quantization gets its own directory, so switching fetches the new one and keeps the old.
+#
+# The CUDA image ships SM80 (A100) kernels only as PTX, so the first start JIT-compiles them. CUDA_CACHE_PATH keeps the
+# result in the cache volume, so later starts skip it.
+# Without -np, llama-server runs 4 slots that share one KV pool (kv_unified), so a single request can use the whole context.
+
+services:
+  fetch-qwen-gguf:
+    extends:
+      file: ../../docker/common.yaml
+      service: fetch
+    command:
+      - Qwen3.8-27B-GGUF/${QWEN_GGUF_QUANT:-UD-Q8_K_XL}
+      - unsloth/Qwen3.8-27B-GGUF
+      - 4af51b3542f775b0a8e4b310bfb3f17e01c306c9
+      - --include=Qwen3.8-27B-${QWEN_GGUF_QUANT:-UD-Q8_K_XL}.gguf
+      - --include=mmproj-BF16.gguf
+
+  qwen-gguf:
+    extends:
+      file: ../../docker/common.yaml
+      service: server
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda12-v1.1.0
+    volumes:
+      - qwen-gguf-cache:/root/.cache
+    environment:
+      CUDA_CACHE_PATH: /root/.cache/nv
+      CUDA_CACHE_MAXSIZE: "4294967296"
+    # The image has curl but no python3, which the shared health check uses
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "10", "http://127.0.0.1:8000/health"]
+    command: >-
+      --model /models/Qwen3.8-27B-GGUF/${QWEN_GGUF_QUANT:-UD-Q8_K_XL}/Qwen3.8-27B-${QWEN_GGUF_QUANT:-UD-Q8_K_XL}.gguf
+      --mmproj /models/Qwen3.8-27B-GGUF/${QWEN_GGUF_QUANT:-UD-Q8_K_XL}/mmproj-BF16.gguf
+      --alias unsloth/Qwen3.8-27B-GGUF:${QWEN_GGUF_QUANT:-UD-Q8_K_XL}
+      --host 0.0.0.0 --port 8000
+      --ctx-size ${QWEN_GGUF_CONTEXT_LENGTH:-262144}
+      --n-gpu-layers all
+      --jinja

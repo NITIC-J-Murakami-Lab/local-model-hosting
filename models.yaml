@@ -6,6 +6,9 @@ services:
   qwen: {extends: {file: qwen3.8/docker/compose.yaml, service: qwen}}
   fetch-qwen: {extends: {file: qwen3.8/docker/compose.yaml, service: fetch-qwen}}
 
+  qwen-gguf: {extends: {file: qwen3.8-gguf/docker/compose.yaml, service: qwen-gguf}}
+  fetch-qwen-gguf: {extends: {file: qwen3.8-gguf/docker/compose.yaml, service: fetch-qwen-gguf}}
+
   jev: {extends: {file: autotrust-jev-vl/docker/compose.yaml, service: jev}}
   fetch-jev: {extends: {file: autotrust-jev-vl/docker/compose.yaml, service: fetch-jev}}
 
