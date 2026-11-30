@@ -14,6 +14,12 @@
 # with "Context size has been exceeded", and an idle slot's cache is cleared from the GPU whenever another request starts.
 # --kv-unified-per-slot without -c sizes the pool to slots x tokens, and --no-kv-unified splits it evenly between slots.
 # Requests beyond the number of slots wait for a free one.
+#
+# Decoding speculates with the model's own multi-token prediction (MTP) head. The main GGUFs of the quantizations listed
+# above carry it as an extra layer (blk.64.nextn.*), so --spec-type draft-mtp builds the draft context on the loaded model
+# and needs no other file (the repository's MTP/ sidecar is for quantizations that drop the head, such as UD-IQ2_XXS).
+# The head drafts up to 3 tokens per step and the full model checks them in one batch, so each accepted draft token saves
+# a full pass over the weights. Its context adds one attention layer of KV cache: 4KiB per token, 2GiB for 2 slots of 262144.
 
 services:
   fetch-qwen-gguf:
@@ -48,5 +54,6 @@ services:
       --parallel ${QWEN_GGUF_PARALLEL:-2}
       --no-kv-unified
       --kv-unified-per-slot ${QWEN_GGUF_CONTEXT_LENGTH:-262144}
+      --spec-type draft-mtp
       --n-gpu-layers all
       --jinja
